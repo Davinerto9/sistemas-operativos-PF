@@ -1,15 +1,60 @@
 #!/usr/bin/env bash
 # Consulta la memoria RAM libre y el espacio de swap en uso.
 
-# TODO: implementar.
-# Requisitos del enunciado:
-#   - Memoria libre en bytes y porcentaje.
-#   - Swap en uso en bytes y porcentaje.
-# Sugerencias:
-#   - free -b  (valores en bytes). Fila "Mem:" -> $2 total, $4 libre (o $7 disponible)
-#                                  Fila "Swap:" -> $2 total, $3 usado
-#   - Calcular porcentajes con awk:  awk '/^Mem:/ {printf "%.2f", $4*100/$2}'
-#   - Si no hay swap configurada (total 0), evitar la division por cero.
 get_system_memory() {
-    print_warning "Funcionalidad en desarrollo..."
+    local memory_data mem_total mem_free swap_total swap_used
+    local mem_percent swap_percent
+
+    if ! command_exists free; then
+        print_error "No se encontro el comando 'free'. Instale el paquete procps/procps-ng."
+        log_msg ERROR "No se puede consultar memoria: comando free ausente"
+        return 1
+    fi
+
+    memory_data=$(free -b 2>/dev/null) || {
+        print_error "No fue posible obtener la informacion de memoria."
+        log_msg ERROR "Fallo la ejecucion de free -b"
+        return 1
+    }
+
+    # free -b: Mem total=$2, free=$4; Swap total=$2, used=$3.
+    read -r mem_total mem_free swap_total swap_used < <(
+        awk '
+            /^Mem:/  { mem_total=$2; mem_free=$4 }
+            /^Swap:/ { swap_total=$2; swap_used=$3 }
+            END {
+                if (mem_total == "") exit 1
+                if (swap_total == "") { swap_total=0; swap_used=0 }
+                printf "%.0f %.0f %.0f %.0f\n", mem_total, mem_free, swap_total, swap_used
+            }
+        ' <<< "$memory_data"
+    ) || {
+        print_error "No fue posible interpretar la salida del comando free."
+        log_msg ERROR "Formato inesperado en salida de free -b"
+        return 1
+    }
+
+    if (( mem_total > 0 )); then
+        mem_percent=$(awk -v free="$mem_free" -v total="$mem_total" 'BEGIN { printf "%.2f", free * 100 / total }')
+    else
+        mem_percent="0.00"
+    fi
+
+    if (( swap_total > 0 )); then
+        swap_percent=$(awk -v used="$swap_used" -v total="$swap_total" 'BEGIN { printf "%.2f", used * 100 / total }')
+    else
+        swap_percent="0.00"
+    fi
+
+    print_title "MEMORIA RAM Y SWAP"
+    printf "%-28s %20s %14s\n" "Recurso" "Cantidad (bytes)" "Porcentaje"
+    printf "%-28s %20s %14s\n" "--------" "----------------" "----------"
+    printf "%-28s %20s %13s%%\n" "Memoria RAM libre" "$mem_free" "$mem_percent"
+    printf "%-28s %20s %13s%%\n" "SWAP utilizada" "$swap_used" "$swap_percent"
+
+    if (( swap_total == 0 )); then
+        print_warning "El sistema no tiene espacio SWAP configurado."
+    fi
+
+    log_msg INFO "Consulta de memoria: RAM libre=${mem_free}B (${mem_percent}%), SWAP usada=${swap_used}B (${swap_percent}%)"
 }

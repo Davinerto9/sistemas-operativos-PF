@@ -1,16 +1,61 @@
 #!/usr/bin/env bash
-# Busca los diez archivos mas grandes dentro de un disco o filesystem especificado.
+# Busca los diez archivos mas grandes dentro del filesystem indicado.
 
-# TODO: implementar.
-# Requisitos del enunciado:
-#   - Recibe la ruta del disco o filesystem como parametro ($1).
-#   - Muestra nombre, tamano (bytes) y trayectoria completa de los 10 archivos mas grandes.
-# Sugerencias:
-#   - Validar que la ruta exista y sea un directorio:  [[ -d "$1" ]]
-#   - find "$1" -xdev -type f -printf '%s\t%p\n' 2>/dev/null | sort -nr | head -n 10
-#     (-xdev evita salirse del filesystem elegido)
-#   - Para el nombre del archivo: basename "$ruta"
-#   - Usar print_title / print_error (utils/helpers.sh) y log_msg (utils/logger.sh)
 get_largest_files() {
-    print_warning "Funcionalidad en desarrollo..."
+    local path="$1"
+    local count=0 size file record
+
+    if [[ -z "$path" ]]; then
+        print_error "Debe especificar la ruta del filesystem o directorio."
+        log_msg WARN "Busqueda de archivos grandes cancelada: ruta vacia"
+        return 1
+    fi
+
+    if [[ ! -d "$path" ]]; then
+        print_error "La ruta no existe o no es un directorio: $path"
+        log_msg WARN "Ruta invalida para busqueda de archivos grandes: $path"
+        return 1
+    fi
+
+    if ! command_exists find || ! command_exists sort; then
+        print_error "Se requieren los comandos find y sort."
+        log_msg ERROR "Dependencias ausentes para busqueda de archivos grandes"
+        return 1
+    fi
+
+    # -xdev evita atravesar puntos de montaje de otros filesystems.
+    # Cada registro termina en NUL para soportar nombres con espacios y saltos de linea.
+    local tmp_file
+    tmp_file=$(mktemp) || {
+        print_error "No fue posible crear un archivo temporal para ordenar resultados."
+        log_msg ERROR "No se pudo crear archivo temporal en busqueda de archivos grandes"
+        return 1
+    }
+
+    find "$path" -xdev -type f -printf '%s\t%p\0' 2>/dev/null |
+        sort -z -t $'\t' -k1,1nr > "$tmp_file"
+
+    if [[ ! -s "$tmp_file" ]]; then
+        rm -f "$tmp_file"
+        print_warning "No se encontraron archivos en el filesystem indicado."
+        log_msg INFO "Busqueda sin resultados en: $path"
+        return 0
+    fi
+
+    print_title "DIEZ ARCHIVOS MAS GRANDES"
+    printf "%-8s %-20s %s\n" "#" "Tamano (bytes)" "Archivo"
+    printf '%-8s %-20s %s\n' "-" "--------------" "-------"
+
+    while IFS= read -r -d '' record; do
+        size=${record%%$'\t'*}
+        file=${record#*$'\t'}
+        [[ -z "$size" || "$file" == "$record" ]] && continue
+        count=$((count + 1))
+        printf "%-8d %-20s %s\n" "$count" "$size" "$file"
+        (( count >= 10 )) && break
+    done < "$tmp_file"
+
+    rm -f "$tmp_file"
+    printf "\nArchivos encontrados: %d\n" "$count"
+    log_msg INFO "Busqueda de archivos grandes completada en '$path'; resultados: $count"
 }
