@@ -33,15 +33,22 @@ run_backup() {
     local source_name timestamp backup_root files_dir catalog
     local source_bytes available_bytes copied_count
     local relative_path base_name modified size file catalog_count=0
+    local source_real mount_real file_list catalog_tmp destination_list
+    local -a copied_files=()
 
-    if ! command_exists lsblk || ! command_exists df || ! command_exists du || ! command_exists cp || ! command_exists find; then
-        print_error "Faltan comandos requeridos: lsblk, df, du, cp o find."
+    if ! command_exists lsblk || ! command_exists df || ! command_exists du || ! command_exists cp || ! command_exists find || ! command_exists realpath; then
+        print_error "Faltan comandos requeridos: lsblk, df, du, cp, find o realpath."
         log_msg ERROR "Dependencias ausentes para backup"
         return 1
     fi
 
     print_title "COPIA DE SEGURIDAD A USB"
     read -r -p "Directorio que desea respaldar: " source_dir
+    if [[ -z "$source_dir" ]]; then
+        print_error "Debe especificar un directorio origen; no se respaldara automaticamente la raiz."
+        log_msg WARN "Backup cancelado: directorio origen vacio"
+        return 1
+    fi
     source_dir=${source_dir%/}
     [[ -z "$source_dir" ]] && source_dir="/"
 
@@ -96,6 +103,30 @@ run_backup() {
         return 1
     fi
 
+    source_real=$(realpath -e -- "$source_dir" 2>/dev/null) || {
+        print_error "No fue posible resolver la ruta real del directorio origen."
+        log_msg ERROR "No se pudo resolver el origen '$source_dir'"
+        return 1
+    }
+    mount_real=$(realpath -e -- "$usb_mount" 2>/dev/null) || {
+        print_error "No fue posible resolver el punto de montaje de la USB."
+        log_msg ERROR "No se pudo resolver el montaje '$usb_mount'"
+        return 1
+    }
+
+    # Evita copiar un directorio dentro de si mismo o hacia un destino contenido
+    # en el origen (por ejemplo, respaldar /mnt hacia /mnt/usb).
+    if [[ "$source_real" == "$mount_real" || "$source_real" == "$mount_real/"* || "$mount_real" == "$source_real/"* ]]; then
+        print_error "El origen y la USB se solapan. Seleccione un origen y destino independientes."
+        log_msg ERROR "Backup rechazado por solapamiento: origen='$source_real', USB='$mount_real'"
+        return 1
+    fi
+
+    # Trabaja con rutas canonicas para que los enlaces simbolicos a directorios
+    # no produzcan diferencias entre cp, find y el catalogo.
+    source_dir="$source_real"
+    usb_mount="$mount_real"
+
     source_bytes=$(du -sb -- "$source_dir" 2>/dev/null | awk '{print $1}')
     available_bytes=$(df -B1 --output=avail -- "$usb_mount" 2>/dev/null | tail -n 1 | tr -d ' ')
     if [[ ! "$source_bytes" =~ ^[0-9]+$ || ! "$available_bytes" =~ ^[0-9]+$ ]]; then
@@ -130,13 +161,30 @@ run_backup() {
         return 1
     fi
 
-    printf 'Nombre;Ultima modificacion;Tamano (bytes);Ruta en el backup\n' > "$catalog" || {
-        print_error "No fue posible crear el catalogo CSV."
-        log_msg ERROR "No se pudo crear catalogo '$catalog'"
+    # Materializa primero la lista para detectar errores de find y poder
+    # construir el catalogo de forma atomica.
+    file_list=$(mktemp) || {
+        print_error "No fue posible crear un archivo temporal para el catalogo."
+        log_msg ERROR "No se pudo crear lista temporal del backup '$backup_root'"
         return 1
     }
+    if ! find "$source_dir" -type f -print0 > "$file_list" 2>/dev/null; then
+        rm -f -- "$file_list"
+        print_error "No fue posible recorrer completamente el directorio origen."
+        log_msg ERROR "Fallo al enumerar archivos de '$source_dir' para el catalogo"
+        return 1
+    fi
 
-    # Se recorre el origen para conservar nombre, fecha y ruta relativa originales.
+    catalog_tmp="$catalog.tmp"
+    if ! printf 'Nombre;Ultima modificacion;Tamano (bytes);Ruta en el backup\n' > "$catalog_tmp"; then
+        rm -f -- "$file_list"
+        print_error "No fue posible crear el catalogo CSV."
+        log_msg ERROR "No se pudo crear catalogo temporal '$catalog_tmp'"
+        return 1
+    fi
+
+    # Se conserva nombre, fecha y ruta relativa originales; los campos de texto
+    # se escapan conforme a CSV delimitado por punto y coma.
     local source_prefix="$source_dir"
     [[ "$source_dir" == "/" ]] && source_prefix=""
     while IFS= read -r -d '' file; do
@@ -149,23 +197,50 @@ run_backup() {
             csv_escape "$modified"; printf ';'
             printf '%s;' "$size"
             csv_escape "$relative_path"; printf '\n'
-        } >> "$catalog"
+        } >> "$catalog_tmp" || {
+            rm -f -- "$file_list" "$catalog_tmp"
+            print_error "No fue posible completar el catalogo CSV."
+            log_msg ERROR "Error escribiendo catalogo '$catalog_tmp'"
+            return 1
+        }
         catalog_count=$((catalog_count + 1))
-    done < <(find "$source_dir" -type f -print0 2>/dev/null)
+    done < "$file_list"
+    rm -f -- "$file_list"
 
-    copied_count=$(find "$files_dir" -type f -printf '.' 2>/dev/null | wc -c | tr -d ' ')
+    if ! mv -- "$catalog_tmp" "$catalog"; then
+        rm -f -- "$catalog_tmp"
+        print_error "No fue posible finalizar el catalogo CSV."
+        log_msg ERROR "No se pudo publicar catalogo '$catalog'"
+        return 1
+    fi
 
-    print_success "Backup completado."
+    destination_list=$(mktemp) || {
+        print_error "No fue posible crear un archivo temporal para validar la copia."
+        log_msg ERROR "No se pudo crear lista temporal de destino '$files_dir'"
+        return 1
+    }
+    if ! find "$files_dir" -type f -print0 > "$destination_list" 2>/dev/null; then
+        rm -f -- "$destination_list"
+        print_error "No fue posible verificar los archivos copiados."
+        log_msg ERROR "Fallo al enumerar archivos copiados en '$files_dir'"
+        return 1
+    fi
+    mapfile -d '' -t copied_files < "$destination_list"
+    rm -f -- "$destination_list"
+    copied_count=${#copied_files[@]}
+
+    if [[ "$copied_count" != "$catalog_count" ]]; then
+        print_error "El backup no supera la validacion: copiados=$copied_count, catalogados=$catalog_count. Revise el destino."
+        log_msg ERROR "Backup no validado: copiados=$copied_count catalogados=$catalog_count en '$backup_root'"
+        return 1
+    fi
+
+    print_success "Backup completado y validado."
     printf "Dispositivo: %s\n" "$usb_device"
     printf "Destino: %s\n" "$backup_root"
     printf "Archivos copiados: %s\n" "$copied_count"
     printf "Registros en catalogo: %s\n" "$catalog_count"
     printf "Catalogo: %s\n" "$catalog"
 
-    if [[ "$copied_count" != "$catalog_count" ]]; then
-        print_warning "La cantidad de archivos copiados y catalogados no coincide. Revise permisos y errores de lectura."
-        log_msg WARN "Backup con discrepancia: copiados=$copied_count catalogados=$catalog_count en '$backup_root'"
-    else
-        log_msg INFO "Backup completado desde '$source_dir' hacia '$backup_root'; archivos=$copied_count"
-    fi
+    log_msg INFO "Backup completado y validado desde '$source_dir' hacia '$backup_root'; archivos=$copied_count"
 }

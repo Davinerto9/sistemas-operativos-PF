@@ -3,7 +3,7 @@
 
 get_largest_files() {
     local path="$1"
-    local count=0 size file record
+    local count=0 size file record pipeline_status had_pipefail=0
 
     if [[ -z "$path" ]]; then
         print_error "Debe especificar la ruta del filesystem o directorio."
@@ -32,11 +32,30 @@ get_largest_files() {
         return 1
     }
 
-    find "$path" -xdev -type f -printf '%s\t%p\0' 2>/dev/null |
-        sort -z -t $'\t' -k1,1nr > "$tmp_file"
+    # Detecta errores de find (por ejemplo, permisos insuficientes) sin ocultarlos
+    # detras del codigo de salida exitoso de sort.
+    [[ -o pipefail ]] && had_pipefail=1
+    set -o pipefail
+    if find "$path" -xdev -type f -printf '%s\t%p\0' 2>/dev/null |
+        sort -z -t $'\t' -k1,1nr > "$tmp_file"; then
+        pipeline_status=0
+    else
+        pipeline_status=$?
+    fi
+    (( had_pipefail == 1 )) || set +o pipefail
+
+    if (( pipeline_status != 0 )); then
+        print_warning "La busqueda termino con errores de lectura; se muestran los resultados accesibles."
+        log_msg WARN "La busqueda de archivos grandes encontro errores de lectura en '$path'"
+    fi
 
     if [[ ! -s "$tmp_file" ]]; then
         rm -f "$tmp_file"
+        if (( pipeline_status != 0 )); then
+            print_error "No fue posible completar la busqueda por errores de acceso o lectura."
+            log_msg ERROR "Busqueda de archivos grandes fallida en '$path'"
+            return 1
+        fi
         print_warning "No se encontraron archivos en el filesystem indicado."
         log_msg INFO "Busqueda sin resultados en: $path"
         return 0
@@ -58,4 +77,5 @@ get_largest_files() {
     rm -f "$tmp_file"
     printf "\nArchivos encontrados: %d\n" "$count"
     log_msg INFO "Busqueda de archivos grandes completada en '$path'; resultados: $count"
+    (( pipeline_status == 0 ))
 }

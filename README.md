@@ -134,6 +134,9 @@ Unix/
     ├── menu.sh
     ├── logger.sh
     └── helpers.sh
+
+└── tests/
+    └── test_modules.sh
 ```
 
 | Archivo         | Descripción                                                                                   |
@@ -191,3 +194,23 @@ chmod +x main.sh
 ```bash
 ./main.sh
 ```
+
+#### Dependencias de Bash
+
+La implementación está orientada a GNU/Linux y utiliza herramientas habituales del sistema:
+
+* `lsblk` (paquete `util-linux`) para detectar dispositivos USB montados.
+* `free` (paquete `procps` o `procps-ng`) para consultar RAM y SWAP.
+* `find`, `sort`, `df`, `du`, `cp`, `stat`, `realpath`, `mktemp`, `awk` y `numfmt` (cuando esté disponible).
+
+Se utilizan opciones de GNU como `find -printf`, `sort -z`, `df -B1` y `du -sb`; por ello, otros Unix o implementaciones BSD pueden requerir adaptaciones. La memoria USB debe estar conectada y montada antes de iniciar el backup.
+
+#### Pruebas de regresión de Bash
+
+Desde la raíz del repositorio, ejecutar:
+
+```bash
+bash Unix/tests/test_modules.sh
+```
+
+Las pruebas usan directorios temporales y simulan `lsblk` y `df`; no necesitan una memoria USB física. Cubren nombres de archivos especiales, errores de búsqueda, ausencia de SWAP, catálogo CSV, espacio insuficiente, origen/destino solapados y fallos de copia.
