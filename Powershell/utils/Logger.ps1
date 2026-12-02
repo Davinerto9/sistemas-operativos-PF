@@ -21,7 +21,6 @@ function Write-Log {
             New-Item -ItemType Directory -Path $logDir -Force | Out-Null
         }
 
-        # Cada llamada agrega una linea nueva al registro.
         $line = "{0} [{1}] {2}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Level, $Message
         Add-Content -LiteralPath $script:LogFile -Value $line -Encoding UTF8
     }

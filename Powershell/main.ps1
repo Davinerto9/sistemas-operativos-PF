@@ -12,14 +12,12 @@
 . "$PSScriptRoot/utils/Logger.ps1"
 . "$PSScriptRoot/utils/Helpers.ps1"
 
-# El ciclo muestra de nuevo el menu despues de cada operacion hasta elegir salir.
 do {
 
     Show-MainMenu
 
     $option = Read-Host "`nSeleccione una opcion"
 
-    # Cada caso delega la tarea al modulo correspondiente; la opcion 3 tambien lee una ruta.
     switch ($option) {
 
         "1" {

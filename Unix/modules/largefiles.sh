@@ -84,5 +84,5 @@ get_largest_files() {
     rm -f "$tmp_file"
     printf "\nArchivos encontrados: %d\n" "$count"
     log_msg INFO "Busqueda de archivos grandes completada en '$path'; resultados: $count"
-    (( pipeline_status == 0 ))
+    return 0
 }

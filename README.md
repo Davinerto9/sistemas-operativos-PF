@@ -149,7 +149,7 @@ Unix/
 | `backup.sh`     | Gestiona las copias de seguridad hacia una memoria USB y la generación del catálogo.          |
 | `menu.sh`       | Muestra el menú principal.                                                                    |
 | `logger.sh`     | Registra operaciones y errores en `Unix/logs/datacenter.log`.                                 |
-| `helpers.sh`    | Contiene funciones auxiliares reutilizables (colores, pausas, formato de bytes).              |
+| `helpers.sh`    | Contiene funciones auxiliares reutilizables (colores, pausas y detección de comandos).              |
 
 ## Instalación y ejecución
 
@@ -201,7 +201,7 @@ La implementación está orientada a GNU/Linux y utiliza herramientas habituales
 
 * `lsblk` (paquete `util-linux`) para detectar dispositivos USB montados.
 * `free` (paquete `procps` o `procps-ng`) para consultar RAM y SWAP.
-* `find`, `sort`, `df`, `du`, `cp`, `stat`, `realpath`, `mktemp`, `awk` y `numfmt` (cuando esté disponible).
+* `find`, `sort`, `df`, `du`, `cp`, `stat`, `realpath`, `mktemp`, `awk`.
 
 Se utilizan opciones de GNU como `find -printf`, `sort -z`, `df -B1` y `du -sb`; por ello, otros Unix o implementaciones BSD pueden requerir adaptaciones. La memoria USB debe estar conectada y montada antes de iniciar el backup.
 

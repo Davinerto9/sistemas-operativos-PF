@@ -26,7 +26,6 @@ while true; do
 
     read -rp $'\nSeleccione una opcion: ' option
 
-    # case delega cada opcion al modulo correspondiente; las funciones retornan al menu.
     case "$option" in
         1)
             clear_screen

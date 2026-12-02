@@ -17,8 +17,6 @@ csv_escape() {
 get_mounted_usb_devices() {
     local device removable type mountpoint parent_tran device_list line
 
-    command_exists lsblk || return 1
-
     # Captura el estado de lsblk para distinguir una consulta fallida de una lista vacia.
     device_list=$(lsblk -nrpo NAME,RM,TYPE,MOUNTPOINT 2>/dev/null) || return 1
     while IFS= read -r line; do
