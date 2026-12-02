@@ -1,7 +1,9 @@
-# Busca los diez archivos mas grandes dentro del filesystem indicado.
+# Busca hasta diez archivos mayores bajo la ruta indicada y muestra nombre, bytes y ruta completa.
+
+# main.ps1 lee la ruta y llama Get-LargestFiles -Path. No crea resultados en disco; informa en consola
+# y registra eventos mediante Write-Log.
 # No sigue puntos de reanalisis (junctions, enlaces simbolicos y mount points)
 # para evitar salir del filesystem seleccionado o recorrer ciclos.
-
 function Get-LargestFiles {
     param(
         [Parameter(Mandatory = $true)]
@@ -21,8 +23,7 @@ function Get-LargestFiles {
         $resolvedPath = (Get-Item -LiteralPath $Path -Force -ErrorAction Stop).FullName
         Write-Host "`nBuscando archivos en '$resolvedPath'..." -ForegroundColor Yellow
 
-        # Get-ChildItem no sigue enlaces simbolicos por defecto en la recursividad.
-        # -Attributes !ReparsePoint excluye ademas junctions y puntos de montaje.
+        # Se incluyen archivos ocultos; errores del recorrido se acumulan y los puntos de reanalisis se omiten.
         $files = @(Get-ChildItem -LiteralPath $resolvedPath `
             -File `
             -Recurse `
@@ -31,11 +32,18 @@ function Get-LargestFiles {
             -ErrorAction SilentlyContinue `
             -ErrorVariable +scanErrors)
 
+        # Si alguna carpeta no se pudo recorrer, los archivos hallados no garantizan el top diez completo.
+        if ($scanErrors.Count -gt 0) {
+            Write-Host "`nNo se puede determinar el top diez completo: hubo errores durante el recorrido." -ForegroundColor Red
+            foreach ($scanError in ($scanErrors | Select-Object -First 5)) {
+                Write-Host " - $($scanError.TargetObject): $($scanError.Exception.Message)" -ForegroundColor Yellow
+            }
+            Write-Log -Level "WARN" -Message "Busqueda incompleta en '$resolvedPath': $($scanErrors.Count) errores; no se presenta un top diez parcial."
+            return
+        }
+
         if ($files.Count -eq 0) {
             Write-Host "`nNo se encontraron archivos accesibles en la ruta especificada." -ForegroundColor Yellow
-            if ($scanErrors.Count -gt 0) {
-                Write-Host "Se encontraron $($scanErrors.Count) errores de acceso durante el recorrido." -ForegroundColor Yellow
-            }
             Write-Log -Message "Busqueda en '$resolvedPath': 0 archivos accesibles; $($scanErrors.Count) errores."
             return
         }
@@ -53,13 +61,6 @@ function Get-LargestFiles {
         $fileList | Format-Table -AutoSize -Wrap
         Write-Host "`nArchivos accesibles encontrados: $($files.Count)" -ForegroundColor Green
         Write-Host "Archivos mostrados: $($largestFiles.Count)" -ForegroundColor Green
-
-        if ($scanErrors.Count -gt 0) {
-            Write-Host "Advertencia: no se pudieron inspeccionar $($scanErrors.Count) elementos por permisos u otros errores." -ForegroundColor Yellow
-            foreach ($scanError in ($scanErrors | Select-Object -First 5)) {
-                Write-Host " - $($scanError.TargetObject): $($scanError.Exception.Message)" -ForegroundColor Yellow
-            }
-        }
 
         Write-Log -Message "Busqueda en '$resolvedPath': $($files.Count) archivos accesibles; se mostraron $($largestFiles.Count); $($scanErrors.Count) errores."
     }

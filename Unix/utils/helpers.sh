@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Contiene funciones auxiliares reutilizables.
+# Define colores, mensajes, pausa, limpieza de pantalla, deteccion de comandos y formato de bytes.
+# main.sh carga este archivo antes del menu y los modulos; sus funciones escriben solo en consola.
+# Variables, funciones, condiciones y comandos externos aparecen en los materiales BASH.
 
 # Colores para la terminal
 RED='\033[0;31m'
@@ -42,6 +44,7 @@ command_exists() {
 
 # Convierte bytes a un formato legible (KiB, MiB, GiB...)
 format_bytes() {
+    # numfmt es opcional; si falta o falla, conserva el valor exacto en bytes.
     if command_exists numfmt; then
         numfmt --to=iec-i --suffix=B --format="%.2f" "$1" 2>/dev/null || echo "$1 bytes"
     else

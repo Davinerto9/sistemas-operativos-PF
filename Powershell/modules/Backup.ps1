@@ -1,7 +1,10 @@
-# Realiza copias de seguridad de un directorio hacia una memoria USB
-# y genera un catalogo CSV con nombre y fecha de ultima modificacion.
+# Copia un directorio a una unidad USB elegida y genera un catalogo CSV.
 
+# main.ps1 llama Invoke-Backup. Lee unidades y rutas; crea carpetas, copias y catalogo.csv en la USB,
+# e informa en consola y log.
+# los cmdlets concretos de almacenamiento de Windows no aparecen en los materiales revisados.
 function Get-UsbDrives {
+    # Combina discos con bus USB, volumenes extraibles y una consulta CIM alternativa; devuelve letras ordenadas.
     $drivesByLetter = @{}
 
     # Detectar discos conectados mediante bus USB (incluye discos externos fijos).
@@ -45,7 +48,7 @@ function Get-UsbDrives {
 
 function Invoke-Backup {
     try {
-        # SELECCIONAR DESTINO USB
+        # Detecta y muestra destinos; sin USB montada se registra el motivo y termina.
         $usbDrives = @(Get-UsbDrives)
         if ($usbDrives.Count -eq 0) {
             Write-Host "`nNo se detecto ninguna memoria USB o disco externo conectado." -ForegroundColor Yellow
@@ -73,7 +76,7 @@ function Invoke-Backup {
             throw "La unidad USB seleccionada dejo de estar disponible."
         }
 
-        # SELECCIONAR Y VALIDAR ORIGEN
+        # Se valida la carpeta y luego se normalizan origen y destino para compararlos.
         $sourceInput = (Read-Host "`nIngrese la ruta del directorio a respaldar").Trim().Trim('"')
         if ([string]::IsNullOrWhiteSpace($sourceInput) -or
             -not (Test-Path -LiteralPath $sourceInput -PathType Container)) {
@@ -88,7 +91,7 @@ function Invoke-Backup {
         $sourcePrefix = $sourceFull.TrimEnd('\') + '\'
         $usbPrefix = $usbRootFull.TrimEnd('\') + '\'
 
-        # Evitar respaldar dentro de si mismo o escribir el backup dentro del origen.
+        # Evita recursividad o incluir la propia copia cuando las rutas se contienen mutuamente.
         if ($sourceFull.TrimEnd('\').Equals($usbRootFull.TrimEnd('\'), [System.StringComparison]::OrdinalIgnoreCase) -or
             $sourceFull.StartsWith($usbPrefix, [System.StringComparison]::OrdinalIgnoreCase) -or
             $usbRootFull.StartsWith($sourcePrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
@@ -97,8 +100,8 @@ function Invoke-Backup {
             return
         }
 
-        # INVENTARIAR ORIGEN. Se excluyen puntos de reanalisis para no copiar
-        # contenido externo al directorio ni entrar en ciclos de enlaces.
+        # Se inventarian archivos y directorios antes de copiar; errores de lectura cancelan el backup,
+        # pues no seria posible garantizar que el inventario este completo.
         Write-Host "`nInspeccionando el directorio de origen..." -ForegroundColor Yellow
         $scanErrors = @()
         $directories = @(Get-ChildItem -LiteralPath $sourceFull -Directory -Recurse -Force `
@@ -120,7 +123,7 @@ function Invoke-Backup {
         Write-Host "Archivos encontrados:    $($files.Count)"
         Write-Host "Tamano total:            $totalSize bytes ($(Format-Bytes $totalSize))"
 
-        # Volver a consultar espacio libre para no depender del dato inicial.
+        # Reconsulta espacio antes de copiar y compara bytes necesarios con bytes libres.
         $currentVolume = Get-Volume -DriveLetter $usb.DriveLetter -ErrorAction SilentlyContinue
         if (-not $currentVolume) { throw "No fue posible consultar el espacio de la unidad USB." }
         $freeSpace = [long]$currentVolume.SizeRemaining
@@ -131,24 +134,40 @@ function Invoke-Backup {
             return
         }
 
-        # CREAR ESTRUCTURA DE DESTINO
+        # Cada ejecucion crea una carpeta fechada con archivos/ y catalogo.csv. Si ya existe el nombre
+        # de ese segundo, se incrementa el sufijo y se reserva la nueva carpeta sin -Force.
         $folderName = Split-Path $sourceFull -Leaf
         if (-not $folderName) { $folderName = "Directorio_raiz" }
         $timestamp = Get-Date -Format "yyyyMMdd_HHmmss"
         $backupsRoot = Join-Path $usbRootFull "Backups"
-        $backupDir = Join-Path $backupsRoot ("{0}_{1}" -f $folderName, $timestamp)
-        $dataDir = Join-Path $backupDir "archivos"
+        $backupBaseName = "{0}_{1}" -f $folderName, $timestamp
+        $backupDir = Join-Path $backupsRoot $backupBaseName
         New-Item -ItemType Directory -Path $backupsRoot -Force -ErrorAction Stop | Out-Null
-        New-Item -ItemType Directory -Path $dataDir -Force -ErrorAction Stop | Out-Null
 
-        # Recrear directorios, incluidos los vacios.
+        $backupSuffix = 0
+        while ($true) {
+            try {
+                New-Item -ItemType Directory -Path $backupDir -ErrorAction Stop | Out-Null
+                break
+            }
+            catch {
+                if (-not (Test-Path -LiteralPath $backupDir -PathType Container)) { throw }
+                $backupSuffix++
+                $backupDir = Join-Path $backupsRoot ("{0}_{1}" -f $backupBaseName, $backupSuffix)
+            }
+        }
+
+        $dataDir = Join-Path $backupDir "archivos"
+        New-Item -ItemType Directory -Path $dataDir -ErrorAction Stop | Out-Null
+
+        # Se preservan tambien subdirectorios vacios.
         foreach ($directory in $directories) {
             $relativeDirectory = $directory.FullName.Substring($sourcePrefix.Length)
             $targetDirectory = Join-Path $dataDir $relativeDirectory
             New-Item -ItemType Directory -Path $targetDirectory -Force -ErrorAction Stop | Out-Null
         }
 
-        # Copiar archivo por archivo para identificar fallos y verificar tamano.
+        # Compara la longitud de cada copia; guarda fallos para informar el resultado final.
         $copiedFiles = @()
         $copyFailures = @()
         foreach ($file in $files) {
@@ -172,7 +191,7 @@ function Invoke-Backup {
             }
         }
 
-        # Catalogar unicamente los archivos que fueron copiados y verificados.
+        # El catalogo incluye solo archivos copiados cuya longitud coincide con el origen.
         $catalogPath = Join-Path $backupDir "catalogo.csv"
         $catalogRows = @($copiedFiles | Sort-Object -Property FullName | Select-Object `
             @{Name = "Nombre"; Expression = { $_.Name }},
@@ -188,7 +207,7 @@ function Invoke-Backup {
                 Set-Content -LiteralPath $catalogPath -Encoding UTF8 -ErrorAction Stop
         }
 
-        # RESULTADO: nunca declarar exito si hubo fallos o archivos omitidos.
+        # El resultado es completo solo si todos los archivos inventariados fueron verificados.
         $isComplete = ($copyFailures.Count -eq 0 -and $copiedFiles.Count -eq $files.Count)
         Write-Host "`n========== RESULTADO DEL BACKUP ==========" -ForegroundColor Cyan
         Write-Host "Origen:            $sourceFull"

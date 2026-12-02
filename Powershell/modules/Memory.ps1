@@ -1,17 +1,18 @@
-# Consulta la memoria RAM disponible y el espacio de paginación utilizado.
+# Consulta RAM libre y pagefile utilizado y muestra bytes y porcentajes.
 
+# main.ps1 llama Get-SystemMemory. No recibe parametros ni modifica archivos; consulta CIM y escribe
+# en consola.
 function Get-SystemMemory {
 
     try {
-        # CONSULTAR MEMORIA RAM
-
+        # Los contadores de memoria fisica vienen en KB y se convierten a bytes.
         $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
 
         # Los valores de Win32_OperatingSystem estan en KB
         $totalMemory = [double]$os.TotalVisibleMemorySize * 1KB
         $freeMemory = [double]$os.FreePhysicalMemory * 1KB
 
-        # Calcular porcentaje de memoria libre
+        # Calcula la fraccion de memoria libre sobre la memoria visible total.
         $freeMemoryPercentage = if ($totalMemory -gt 0) {
             ($freeMemory / $totalMemory) * 100
         }
@@ -19,15 +20,14 @@ function Get-SystemMemory {
             0
         }
 
-        # CONSULTAR ESPACIO SWAP (PAGEFILE)
-
+        # En Windows, este modulo usa el pagefile como representacion del espacio swap.
         $pageFiles = @(Get-CimInstance Win32_PageFileUsage -ErrorAction Stop)
 
         # Los valores de Win32_PageFileUsage estan en MB
         $totalSwap = ($pageFiles | Measure-Object -Property AllocatedBaseSize -Sum).Sum
         $usedSwap = ($pageFiles | Measure-Object -Property CurrentUsage -Sum).Sum
 
-        # Evitar valores nulos cuando no existen archivos de paginacion
+        # Si no hay pagefile, las sumas nulas se interpretan como cero asignado y usado.
         if ($null -eq $totalSwap) {
             $totalSwap = 0
         }
@@ -36,11 +36,11 @@ function Get-SystemMemory {
             $usedSwap = 0
         }
 
-        # Convertir MB a bytes
+        # Los contadores del pagefile vienen en MB y se convierten a bytes.
         $totalSwapBytes = [double]$totalSwap * 1MB
         $usedSwapBytes = [double]$usedSwap * 1MB
 
-        # Calcular porcentaje de SWAP utilizado
+        # Calcula uso del pagefile como porcentaje del espacio asignado.
         $usedSwapPercentage = if ($totalSwapBytes -gt 0) {
             ($usedSwapBytes / $totalSwapBytes) * 100
         }
@@ -48,7 +48,7 @@ function Get-SystemMemory {
             0
         }
 
-        # MOSTRAR RESULTADOS
+        # Presenta cantidades y porcentajes calculados.
 
         Write-Host "`n========== MEMORY INFORMATION ==========" -ForegroundColor Cyan
 

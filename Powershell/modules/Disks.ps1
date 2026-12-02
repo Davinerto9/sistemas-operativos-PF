@@ -1,8 +1,9 @@
-# Obtiene los volumenes con filesystem disponible, incluyendo volumenes sin
-# letra o etiqueta, y muestra su tamano y espacio libre en bytes.
+# Consulta volumenes con filesystem y tamano positivo; muestra tamano y espacio libre en bytes.
 
+# main.ps1 llama Get-SystemDisks. No recibe parametros ni modifica archivos; imprime una tabla.
 function Get-SystemDisks {
     try {
+        # Se excluyen volumenes sin filesystem o sin tamano informado antes de ordenarlos y mostrarlos.
         $volumes = @(Get-Volume -ErrorAction Stop | Where-Object {
             $_.FileSystem -and $_.Size -gt 0
         } | Sort-Object -Property DriveLetter, FileSystemLabel)
@@ -13,6 +14,7 @@ function Get-SystemDisks {
             return
         }
 
+        # Se preparan etiquetas legibles y las dos cantidades solicitadas, expresadas en bytes.
         $diskList = $volumes | Select-Object `
             @{Name = "Unidad"; Expression = {
                 if ($_.DriveLetter) { "$($_.DriveLetter):" } else { "Sin letra" }

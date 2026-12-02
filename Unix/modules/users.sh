@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Consulta los usuarios del sistema y su ultimo inicio de sesion.
+# Muestra usuarios seleccionados por UID, su ultimo login disponible y su shell.
+# main.sh llama get_system_users. No recibe parametros ni modifica archivos; imprime una tabla.
+# UID_MIN y la exclusion de nobody definen que cuentas se presentan como usuarios ordinarios.
 
 # UID a partir del cual el sistema crea usuarios normales (normalmente 1000)
 get_uid_min() {
@@ -21,6 +23,7 @@ get_last_login() {
     local user="$1"
     local cmd line
 
+    # Prueba primero lastlog/lastlog2; si no hay dato util, busca en el historial wtmp con last.
     for cmd in lastlog lastlog2; do
         if command_exists "$cmd"; then
             line=$(LC_ALL=C "$cmd" -u "$user" 2>/dev/null </dev/null | tail -n +2)
@@ -51,6 +54,7 @@ get_system_users() {
     local uid_min count=0
     local user uid shell
 
+    # UID_MIN separa cuentas de sistema de cuentas ordinarias; root se incluye aparte.
     uid_min=$(get_uid_min)
 
     print_title "USUARIOS DEL SISTEMA"
@@ -59,6 +63,7 @@ get_system_users() {
     printf "%-24s %-8s %-25s %s\n" "-------" "---" "------------" "-----"
 
     # Se muestran root y los usuarios creados (UID >= UID_MIN), sin incluir "nobody"
+    # Cada registro de passwd/getent se divide por ':'; los usuarios que cumplen el filtro se imprimen.
     while IFS=: read -r user _ uid _ _ _ shell; do
 
         if [[ "$uid" -eq 0 ]] || [[ "$uid" -ge "$uid_min" && "$uid" -ne 65534 ]]; then

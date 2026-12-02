@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-# Realiza copias de seguridad de un directorio hacia una memoria USB y genera un catalogo CSV.
+# Copia un directorio a una USB montada y genera catalogo CSV con nombre y ultima modificacion.
+# main.sh llama run_backup. Lee el origen y la seleccion del usuario; crea archivos en Backups/ de la USB,
+# imprime el resultado y registra eventos. Usa funciones, variables, arreglos, ciclos y condiciones Bash,
+# y awk para procesar salida/datos.
+# Verifica algunas dependencias antes de empezar; tambien requiere las herramientas GNU del sistema y USB montada.
 
 # Escapa un campo para CSV delimitado por punto y coma.
 csv_escape() {
@@ -11,10 +15,12 @@ csv_escape() {
 # Devuelve dispositivos montados que parecen corresponder a unidades USB.
 # Se acepta TRAN=usb o RM=1 para cubrir dispositivos que no exponen TRAN en la particion.
 get_mounted_usb_devices() {
-    local device removable type mountpoint parent_tran
+    local device removable type mountpoint parent_tran device_list line
 
     command_exists lsblk || return 1
 
+    # Captura el estado de lsblk para distinguir una consulta fallida de una lista vacia.
+    device_list=$(lsblk -nrpo NAME,RM,TYPE,MOUNTPOINT 2>/dev/null) || return 1
     while IFS= read -r line; do
         # MOUNTPOINT se captura como el resto de la linea para soportar espacios.
         read -r device removable type mountpoint <<< "$line"
@@ -25,23 +31,25 @@ get_mounted_usb_devices() {
         if [[ "$parent_tran" == "usb" || "$removable" == "1" ]]; then
             printf '%s\t%s\n' "$device" "$mountpoint"
         fi
-    done < <(lsblk -nrpo NAME,RM,TYPE,MOUNTPOINT 2>/dev/null)
+    done <<< "$device_list"
 }
 
 run_backup() {
     local source_dir usb_list selection usb_mount usb_device
-    local source_name timestamp backup_root files_dir catalog
-    local source_bytes available_bytes copied_count
+    local source_name timestamp backup_root backup_base files_dir catalog suffix=1
+    local source_bytes available_bytes copied_count source_usage available_output
     local relative_path base_name modified size file catalog_count=0
     local source_real mount_real file_list catalog_tmp destination_list
     local -a copied_files=()
 
+    # Comprueba dependencias antes de pedir datos o crear archivos en la unidad externa.
     if ! command_exists lsblk || ! command_exists df || ! command_exists du || ! command_exists cp || ! command_exists find || ! command_exists realpath; then
         print_error "Faltan comandos requeridos: lsblk, df, du, cp, find o realpath."
         log_msg ERROR "Dependencias ausentes para backup"
         return 1
     fi
 
+    # Se valida primero el origen para no continuar con una ruta vacia o ilegible.
     print_title "COPIA DE SEGURIDAD A USB"
     read -r -p "Directorio que desea respaldar: " source_dir
     if [[ -z "$source_dir" ]]; then
@@ -58,6 +66,7 @@ run_backup() {
         return 1
     fi
 
+    # Solo se ofrecen particiones/discos montados que lsblk identifica como USB o extraibles.
     usb_list=$(get_mounted_usb_devices) || {
         print_error "No fue posible consultar los dispositivos con lsblk."
         log_msg ERROR "Fallo la deteccion de unidades USB"
@@ -81,6 +90,7 @@ run_backup() {
         printf "%d. %s (%s)\n" "$index" "$usb_mount" "$usb_device"
     done <<< "$usb_list"
 
+    # El numero elegido indexa en paralelo las listas de dispositivos y puntos de montaje.
     read -r -p "Seleccione la USB de destino (0 para cancelar): " selection
     if [[ "$selection" == "0" ]]; then
         print_warning "Operacion cancelada por el usuario."
@@ -114,8 +124,7 @@ run_backup() {
         return 1
     }
 
-    # Evita copiar un directorio dentro de si mismo o hacia un destino contenido
-    # en el origen (por ejemplo, respaldar /mnt hacia /mnt/usb).
+    # Evita copiar un directorio dentro de si mismo o hacia un destino contenido en el origen.
     if [[ "$source_real" == "$mount_real" || "$source_real" == "$mount_real/"* || "$mount_real" == "$source_real/"* ]]; then
         print_error "El origen y la USB se solapan. Seleccione un origen y destino independientes."
         log_msg ERROR "Backup rechazado por solapamiento: origen='$source_real', USB='$mount_real'"
@@ -127,8 +136,20 @@ run_backup() {
     source_dir="$source_real"
     usb_mount="$mount_real"
 
-    source_bytes=$(du -sb -- "$source_dir" 2>/dev/null | awk '{print $1}')
-    available_bytes=$(df -B1 --output=avail -- "$usb_mount" 2>/dev/null | tail -n 1 | tr -d ' ')
+    # El espacio se calcula en bytes antes de crear el destino; la comprobacion puede quedar obsoleta
+    # si otros procesos escriben en la USB durante la copia. Se comprueba el estado de cada consulta.
+    source_usage=$(du -sb -- "$source_dir" 2>/dev/null) || {
+        print_error "No fue posible calcular el espacio requerido por el directorio origen."
+        log_msg ERROR "Fallo du al calcular espacio de '$source_dir'"
+        return 1
+    }
+    source_bytes=${source_usage%%$'\t'*}
+    available_output=$(df -B1 --output=avail -- "$usb_mount" 2>/dev/null) || {
+        print_error "No fue posible consultar el espacio libre de la USB."
+        log_msg ERROR "Fallo df al consultar espacio de '$usb_mount'"
+        return 1
+    }
+    available_bytes=$(printf '%s\n' "$available_output" | tail -n 1 | tr -d ' ')
     if [[ ! "$source_bytes" =~ ^[0-9]+$ || ! "$available_bytes" =~ ^[0-9]+$ ]]; then
         print_error "No fue posible calcular el espacio requerido o disponible."
         log_msg ERROR "Fallo al calcular espacio para backup desde '$source_dir' hacia '$usb_mount'"
@@ -144,11 +165,30 @@ run_backup() {
     source_name=$(basename "$source_dir")
     [[ -z "$source_name" || "$source_name" == "/" ]] && source_name="root"
     timestamp=$(date '+%Y%m%d_%H%M%S')
-    backup_root="$usb_mount/Backups/${source_name}_${timestamp}"
+    backup_base="$usb_mount/Backups/${source_name}_${timestamp}"
+    backup_root="$backup_base"
+
+    # mkdir exclusivo reserva un destino sin sobrescribir; si ya existe el nombre por segundo,
+    # se agrega un sufijo para permitir backups consecutivos y conservar los anteriores.
+    if ! mkdir -p -- "$usb_mount/Backups"; then
+        print_error "No fue posible crear la carpeta Backups en la USB."
+        log_msg ERROR "No se pudo crear '$usb_mount/Backups'"
+        return 1
+    fi
+    while ! mkdir -- "$backup_root"; do
+        if [[ ! -e "$backup_root" ]]; then
+            print_error "No fue posible crear un directorio de destino en la USB."
+            log_msg ERROR "No se pudo reservar destino de backup '$backup_root'"
+            return 1
+        fi
+        backup_root="${backup_base}_${suffix}"
+        suffix=$((suffix + 1))
+    done
+
     files_dir="$backup_root/archivos"
     catalog="$backup_root/catalogo.csv"
 
-    if ! mkdir -p -- "$files_dir"; then
+    if ! mkdir -- "$files_dir"; then
         print_error "No fue posible crear el directorio de backup en la USB."
         log_msg ERROR "No se pudo crear destino de backup '$files_dir'"
         return 1

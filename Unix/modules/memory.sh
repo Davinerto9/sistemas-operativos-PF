@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Consulta la memoria RAM libre y el espacio de swap en uso.
+# Consulta RAM libre y swap usada y presenta bytes y porcentajes.
+# main.sh llama get_system_memory. No recibe parametros ni crea archivos; consulta free y muestra tabla.
+# AWK selecciona campos/lineas y calcula porcentajes.
 
 get_system_memory() {
     local memory_data mem_total mem_free swap_total swap_used
@@ -11,6 +13,7 @@ get_system_memory() {
         return 1
     fi
 
+    # free -b entrega cantidades en bytes; un fallo del comando detiene el calculo.
     memory_data=$(free -b 2>/dev/null) || {
         print_error "No fue posible obtener la informacion de memoria."
         log_msg ERROR "Fallo la ejecucion de free -b"
@@ -18,6 +21,7 @@ get_system_memory() {
     }
 
     # free -b: Mem total=$2, free=$4; Swap total=$2, used=$3.
+    # AWK lee las lineas Mem y Swap y devuelve cuatro valores en un orden conocido para read.
     read -r mem_total mem_free swap_total swap_used < <(
         awk '
             /^Mem:/  { mem_total=$2; mem_free=$4 }
@@ -34,6 +38,7 @@ get_system_memory() {
         return 1
     }
 
+    # Un total cero evita division por cero; en ese caso el porcentaje mostrado es cero.
     if (( mem_total > 0 )); then
         mem_percent=$(awk -v free="$mem_free" -v total="$mem_total" 'BEGIN { printf "%.2f", free * 100 / total }')
     else

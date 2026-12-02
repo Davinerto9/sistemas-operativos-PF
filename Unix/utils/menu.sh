@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Gestiona la interaccion con el usuario y la navegacion del menu.
+# Define show_main_menu, que main.sh llama al inicio de cada iteracion.
+# No recibe parametros ni escribe archivos; imprime opciones que corresponden al case de main.sh.
 
 show_main_menu() {
 

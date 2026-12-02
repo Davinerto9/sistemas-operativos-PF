@@ -1,6 +1,8 @@
-# Contiene funciones auxiliares reutilizables.
+# Funciones auxiliares que main.ps1 carga antes del menu; no modifican archivos.
 
-# Convierte una cantidad de bytes a un texto legible (KB, MB, GB, TB)
+# Format-Bytes recibe bytes y devuelve texto con unidades de 1024; Read-MenuOption recibe Prompt y Max,
+# lee un entero entre 0 y Max y lo devuelve.
+# [int]::TryParse valida texto numerico y no se localizo en los materiales entregados.
 function Format-Bytes {
 
     param(
@@ -18,7 +20,7 @@ function Format-Bytes {
     return "{0:N2} {1}" -f $Bytes, $units[$index]
 }
 
-# Pide un numero entre 0 y Max hasta que el usuario ingrese un valor valido
+# Repite la lectura hasta recibir un entero dentro del intervalo inclusivo 0..Max.
 function Read-MenuOption {
 
     param(

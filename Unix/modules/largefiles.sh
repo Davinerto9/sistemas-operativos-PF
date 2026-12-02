@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Busca los diez archivos mas grandes dentro del filesystem indicado.
+# Busca los diez archivos regulares mayores en el filesystem de la ruta indicada y muestra nombre, bytes y ruta.
+# main.sh obtiene la ruta y llama get_largest_files. No modifica archivos de usuario; usa un temporal
+# para ordenar resultados, escribe salida en consola y registra el resultado.
 
 get_largest_files() {
     local path="$1"
@@ -17,6 +19,13 @@ get_largest_files() {
         return 1
     fi
 
+    # find conserva una ruta relativa si se recibe una; pwd hace que cada resultado cumpla la ruta completa.
+    path=$(cd -- "$path" && pwd -P) || {
+        print_error "No fue posible resolver la ruta especificada: $path"
+        log_msg ERROR "No se pudo resolver la ruta '$path' para buscar archivos grandes"
+        return 1
+    }
+
     if ! command_exists find || ! command_exists sort; then
         print_error "Se requieren los comandos find y sort."
         log_msg ERROR "Dependencias ausentes para busqueda de archivos grandes"
@@ -32,8 +41,7 @@ get_largest_files() {
         return 1
     }
 
-    # Detecta errores de find (por ejemplo, permisos insuficientes) sin ocultarlos
-    # detras del codigo de salida exitoso de sort.
+    # pipefail permite detectar un fallo de find aunque sort termine correctamente.
     [[ -o pipefail ]] && had_pipefail=1
     set -o pipefail
     if find "$path" -xdev -type f -printf '%s\t%p\0' 2>/dev/null |
@@ -44,18 +52,17 @@ get_largest_files() {
     fi
     (( had_pipefail == 1 )) || set +o pipefail
 
+    # Si find no pudo recorrer todo el filesystem, el temporal solo contiene una parte y no sirve
+    # para afirmar cuales son los diez mayores; se elimina y se informa el resultado como no concluyente.
     if (( pipeline_status != 0 )); then
-        print_warning "La busqueda termino con errores de lectura; se muestran los resultados accesibles."
-        log_msg WARN "La busqueda de archivos grandes encontro errores de lectura en '$path'"
+        rm -f "$tmp_file"
+        print_error "La busqueda tuvo errores de lectura; no se puede determinar el top diez completo."
+        log_msg ERROR "Busqueda incompleta por errores de lectura en '$path'"
+        return 1
     fi
 
     if [[ ! -s "$tmp_file" ]]; then
         rm -f "$tmp_file"
-        if (( pipeline_status != 0 )); then
-            print_error "No fue posible completar la busqueda por errores de acceso o lectura."
-            log_msg ERROR "Busqueda de archivos grandes fallida en '$path'"
-            return 1
-        fi
         print_warning "No se encontraron archivos en el filesystem indicado."
         log_msg INFO "Busqueda sin resultados en: $path"
         return 0
