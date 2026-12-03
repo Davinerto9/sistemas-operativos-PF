@@ -28,7 +28,7 @@ get_free_bytes() {
 run_backup() {
     local source_dir selection usb_device usb_mount source_bytes free_bytes
     local folder backup_base backup_root files_dir catalog i n=1 count=0
-    local name modified size relative
+    local name modified size relative copy_errors skipped=0
     local -a usbs=()
 
     print_title "COPIA DE SEGURIDAD A USB"
@@ -121,23 +121,31 @@ run_backup() {
     # Copia todo el contenido (incluidos ocultos) conservando la fecha de modificacion.
     # No se usa cp -a: intenta preservar dueno y permisos, que FAT32/exFAT (formato habitual
     # de las memorias USB) no soportan, y cp terminaria con error aunque los datos se copien.
+    # Si los unicos errores son de permisos, esas rutas se omiten y se informan al final;
+    # cualquier otro error (USB llena o retirada) cancela el backup.
     echo -e "\n${YELLOW}Copiando archivos...${RESET}"
-    if ! cp -r --preserve=timestamps -- "$source_dir"/. "$files_dir"/; then
-        print_error "La copia fallo o quedo incompleta. Revise el destino: $backup_root"
-        log_msg ERROR "Copia incompleta de '$source_dir' a '$backup_root'"
-        return 1
+    if ! copy_errors=$(LC_ALL=C cp -r --preserve=timestamps -- "$source_dir"/. "$files_dir"/ 2>&1); then
+        skipped=$(grep -c . <<< "$copy_errors")
+        if (( skipped == 0 || skipped != $(grep -c 'Permission denied' <<< "$copy_errors") )); then
+            print_error "La copia fallo o quedo incompleta. Revise el destino: $backup_root"
+            [[ -n "$copy_errors" ]] && head -n 3 <<< "$copy_errors"
+            log_msg ERROR "Copia incompleta de '$source_dir' a '$backup_root'"
+            return 1
+        fi
     fi
 
     # find entrega nombre, fecha, tamano y ruta relativa de cada archivo en una sola pasada,
     # separados por NUL para soportar cualquier caracter en los nombres.
     # En el CSV los campos de texto van entre comillas y las comillas internas se duplican.
+    # Solo se catalogan los archivos que quedaron copiados.
     {
         printf 'Nombre;Ultima modificacion;Tamano (bytes);Ruta en el backup\n'
         while IFS= read -r -d '' name && IFS= read -r -d '' modified &&
             IFS= read -r -d '' size && IFS= read -r -d '' relative; do
+            [[ -f "$files_dir/$relative" ]] || continue
             printf '"%s";"%s";%s;"%s"\n' "${name//\"/\"\"}" "${modified%.*}" "$size" "${relative//\"/\"\"}"
             count=$((count + 1))
-        done < <(find "$source_dir" -type f -printf '%f\0%TY-%Tm-%Td %TH:%TM:%TS\0%s\0%P\0')
+        done < <(find "$source_dir" -type f -printf '%f\0%TY-%Tm-%Td %TH:%TM:%TS\0%s\0%P\0' 2>/dev/null)
     } > "$catalog" || {
         print_error "No fue posible escribir el catalogo: $catalog"
         log_msg ERROR "No se pudo escribir el catalogo '$catalog'"
@@ -149,6 +157,11 @@ run_backup() {
     printf "Destino:           %s (%s)\n" "$backup_root" "$usb_device"
     printf "Archivos copiados: %s\n" "$count"
     printf "Catalogo:          %s\n" "$catalog"
-    print_success "Backup realizado correctamente."
-    log_msg INFO "Backup de '$source_dir' a '$backup_root': $count archivos, $source_bytes bytes"
+    if (( skipped > 0 )); then
+        print_warning "Backup realizado con advertencias: se omitieron $skipped rutas sin permiso de lectura."
+        log_msg WARN "Backup de '$source_dir' a '$backup_root': $count archivos; $skipped rutas omitidas sin permiso"
+    else
+        print_success "Backup realizado correctamente."
+        log_msg INFO "Backup de '$source_dir' a '$backup_root': $count archivos, $source_bytes bytes"
+    fi
 }

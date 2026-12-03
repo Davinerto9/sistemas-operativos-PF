@@ -22,6 +22,10 @@ function Invoke-Backup {
             Write-Log -Level "WARN" -Message "Backup cancelado: directorio origen vacio."
             return
         }
+        # "D:" sin barra apunta al directorio actual de esa unidad; se interpreta como la raiz.
+        if ($sourceInput -match '^[A-Za-z]:$') {
+            $sourceInput = "$sourceInput\"
+        }
         if (-not (Test-Path -LiteralPath $sourceInput -PathType Container)) {
             Write-Host "`nEl directorio no existe o no tiene permisos de lectura: $sourceInput" -ForegroundColor Red
             Write-Log -Level "WARN" -Message "Backup cancelado: directorio origen invalido '$sourceInput'."
@@ -62,15 +66,12 @@ function Invoke-Backup {
 
         # Un solo recorrido del origen sirve para medir, copiar y catalogar. Se omiten junctions y
         # enlaces simbolicos (ReparsePoint) para no salir del directorio ni recorrer ciclos.
+        # Las carpetas sin permiso de lectura (por ejemplo "System Volume Information" en la raiz
+        # de un disco) se omiten y se cuentan para informarlas al final.
         $scanErrors = @()
         $items = @(Get-ChildItem -LiteralPath $source -Recurse -Force -Attributes !ReparsePoint `
                 -ErrorAction SilentlyContinue -ErrorVariable +scanErrors)
-        if ($scanErrors.Count -gt 0) {
-            Write-Host "`nNo se pudo leer todo el directorio origen ($($scanErrors.Count) errores); el backup no estaria completo." -ForegroundColor Red
-            Write-Host " - $($scanErrors[0].Exception.Message)" -ForegroundColor Yellow
-            Write-Log -Level "ERROR" -Message "Backup cancelado: $($scanErrors.Count) errores al leer '$source'."
-            return
-        }
+        $skipped = $scanErrors.Count
         $directories = @($items | Where-Object { $_.PSIsContainer })
         $files = @($items | Where-Object { -not $_.PSIsContainer })
 
@@ -97,23 +98,34 @@ function Invoke-Backup {
         New-Item -ItemType Directory -Path $dataDir -Force -ErrorAction Stop | Out-Null
 
         # Se crean primero las carpetas (asi se conservan tambien las vacias) y luego se copian
-        # los archivos. Copy-Item conserva la fecha de modificacion; cualquier error detiene el backup.
+        # los archivos. Copy-Item conserva la fecha de modificacion. Un archivo sin permiso de
+        # lectura se omite y se cuenta; cualquier otro error (USB llena o retirada) detiene el backup.
         Write-Host "`nCopiando archivos..." -ForegroundColor Yellow
         foreach ($directory in $directories) {
             $target = Join-Path $dataDir $directory.FullName.Substring($sourcePrefix.Length)
             New-Item -ItemType Directory -Path $target -Force -ErrorAction Stop | Out-Null
         }
+        $copied = New-Object System.Collections.Generic.List[object]
         foreach ($file in $files) {
             $target = Join-Path $dataDir $file.FullName.Substring($sourcePrefix.Length)
-            Copy-Item -LiteralPath $file.FullName -Destination $target -Force -ErrorAction Stop
+            try {
+                Copy-Item -LiteralPath $file.FullName -Destination $target -Force -ErrorAction Stop
+                $copied.Add($file)
+            }
+            catch {
+                if ($_.CategoryInfo.Category -ne "PermissionDenied" -and
+                    $_.Exception -isnot [System.UnauthorizedAccessException]) { throw }
+                $skipped++
+            }
         }
 
+        # El catalogo incluye solo los archivos que quedaron copiados.
         $header = '"Nombre";"Ultima modificacion";"Tamano (bytes)";"Ruta en el backup"'
-        if ($files.Count -eq 0) {
+        if ($copied.Count -eq 0) {
             Set-Content -LiteralPath $catalogPath -Value $header -Encoding UTF8 -ErrorAction Stop
         }
         else {
-            $files | Sort-Object -Property FullName | Select-Object `
+            $copied | Sort-Object -Property FullName | Select-Object `
                 @{Name = "Nombre"; Expression = { $_.Name } },
                 @{Name = "Ultima modificacion"; Expression = { $_.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss") } },
                 @{Name = "Tamano (bytes)"; Expression = { $_.Length } },
@@ -124,10 +136,16 @@ function Invoke-Backup {
         Write-Host "`n========== RESULTADO DEL BACKUP ==========" -ForegroundColor Cyan
         Write-Host "Origen:            $source"
         Write-Host "Destino:           $backupDir"
-        Write-Host "Archivos copiados: $($files.Count)"
+        Write-Host "Archivos copiados: $($copied.Count)"
         Write-Host "Catalogo:          $catalogPath"
-        Write-Host "`nBackup realizado correctamente." -ForegroundColor Green
-        Write-Log -Message "Backup de '$source' a '$backupDir': $($files.Count) archivos, $totalSize bytes."
+        if ($skipped -gt 0) {
+            Write-Host "`nBackup realizado con advertencias: se omitieron $skipped rutas sin permiso de lectura." -ForegroundColor Yellow
+            Write-Log -Level "WARN" -Message "Backup de '$source' a '$backupDir': $($copied.Count) archivos; $skipped rutas omitidas sin permiso."
+        }
+        else {
+            Write-Host "`nBackup realizado correctamente." -ForegroundColor Green
+            Write-Log -Message "Backup de '$source' a '$backupDir': $($copied.Count) archivos, $totalSize bytes."
+        }
     }
     catch {
         Write-Host "`nError al realizar el backup: $($_.Exception.Message)" -ForegroundColor Red

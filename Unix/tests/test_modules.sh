@@ -141,7 +141,20 @@ fi
 rm -f "$TEST_DIR/bin/df"
 pass 'rechazo de espacio insuficiente'
 
-# cp falla: la funcion no debe declarar el backup como exitoso.
+# Rutas sin permiso de lectura: se copian las demas y el backup termina con advertencia.
+cat > "$TEST_DIR/bin/cp" <<'MOCK'
+#!/usr/bin/env bash
+PATH=/usr/bin:/bin cp "$@"
+echo "cp: cannot open '/origen/privado.txt' for reading: Permission denied" >&2
+exit 1
+MOCK
+chmod +x "$TEST_DIR/bin/cp"
+printf '%s\n1\n' "$TEST_DIR/source" | run_backup > "$TEST_DIR/denied.out" 2>&1 || fail 'cancelo el backup por rutas sin permiso'
+grep -q 'se omitieron 1 rutas' "$TEST_DIR/denied.out" || fail 'no aviso las rutas omitidas en el backup'
+rm -f "$TEST_DIR/bin/cp"
+pass 'backup con rutas sin permiso termina con advertencia'
+
+# cp falla por otro motivo: la funcion no debe declarar el backup como exitoso.
 cat > "$TEST_DIR/bin/cp" <<'MOCK'
 #!/usr/bin/env bash
 exit 1

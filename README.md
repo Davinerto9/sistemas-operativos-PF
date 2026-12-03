@@ -54,7 +54,7 @@ Muestra:
 
 ### 5. Copia de seguridad (backup)
 
-Copia un directorio especificado a una memoria USB. El usuario indica primero el directorio que desea respaldar y luego escoge la memoria USB de destino entre las que estén conectadas. Antes de copiar se verifica que la USB tenga espacio suficiente y que el origen y el destino no estén contenidos uno dentro del otro.
+Copia un directorio especificado a una memoria USB. El usuario indica primero el directorio que desea respaldar y luego escoge la memoria USB de destino entre las que estén conectadas. Antes de copiar se verifica que la USB tenga espacio suficiente y que el origen y el destino no estén contenidos uno dentro del otro. Se puede respaldar un disco completo (por ejemplo `D:` o `D:\`). Las carpetas o archivos sin permiso de lectura (como `System Volume Information` en la raíz de un disco de Windows) se omiten y se informa cuántos fueron; el catálogo incluye solo los archivos copiados.
 
 Además de copiar los archivos, se genera un catálogo (`catalogo.csv`, separado por `;`) que contiene:
 
