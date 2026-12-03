@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Consulta RAM libre y swap usada y presenta bytes y porcentajes.
-# main.sh llama get_system_memory. No recibe parametros ni crea archivos; consulta free y muestra tabla.
-# AWK selecciona campos/lineas y calcula porcentajes.
+# Opcion 4: muestra la memoria RAM libre y el espacio de swap en uso, en bytes y porcentaje.
 
 get_system_memory() {
     local memory_data mem_total mem_free swap_total swap_used

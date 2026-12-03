@@ -1,16 +1,18 @@
-# Punto de entrada interactivo. Se ejecuta desde consola con .\main.ps1 y no recibe parametros.
+# Data Center Manager (PowerShell). Punto de entrada: carga utilidades y modulos y muestra el menu
+# principal hasta que el usuario elige 0. Se ejecuta con .\main.ps1 desde cualquier carpeta.
 
-# Carga las funciones de modules/ y utils/ antes del menu; main.ps1 coordina las llamadas.
-# No crea archivos por si mismo. Usa scripts, variables, Read-Host, switch, ciclos y condicionales.
-# Las rutas basadas en $PSScriptRoot permiten iniciar el programa desde otra carpeta.
+# $PSScriptRoot ancla las rutas de carga al script, no al directorio actual de la consola.
+. "$PSScriptRoot/utils/Helpers.ps1"
+. "$PSScriptRoot/utils/Logger.ps1"
+. "$PSScriptRoot/utils/Menu.ps1"
+
 . "$PSScriptRoot/modules/Users.ps1"
 . "$PSScriptRoot/modules/Disks.ps1"
 . "$PSScriptRoot/modules/LargeFiles.ps1"
 . "$PSScriptRoot/modules/Memory.ps1"
 . "$PSScriptRoot/modules/Backup.ps1"
-. "$PSScriptRoot/utils/Menu.ps1"
-. "$PSScriptRoot/utils/Logger.ps1"
-. "$PSScriptRoot/utils/Helpers.ps1"
+
+Write-Log -Message "Inicio de Data Center Manager"
 
 do {
 
@@ -48,6 +50,7 @@ do {
 
         "0" {
             Write-Host "`nCerrando Data Center Manager..." -ForegroundColor Green
+            Write-Log -Message "Cierre de Data Center Manager"
         }
 
         default {
@@ -55,9 +58,9 @@ do {
         }
     }
 
-    # La pausa deja leer la salida antes de que Clear-Host limpie la pantalla siguiente.
+    # La pausa deja leer la salida antes de que el menu limpie la pantalla.
     if ($option -ne "0") {
-        Read-Host "`nPresione ENTER para continuar"
+        Read-Host "`nPresione ENTER para continuar" | Out-Null
     }
 
 } while ($option -ne "0")

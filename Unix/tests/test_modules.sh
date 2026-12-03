@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Pruebas de regresion para largefiles.sh, memory.sh y backup.sh.
-# No requiere una USB fisica: lsblk y df se simulan en un PATH temporal.
+# No requiere una USB fisica: find, free, lsblk, df y cp se simulan en un PATH temporal
+# cuando la prueba lo necesita.
 
 set -u
 
 UNIX_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TEST_DIR="$(mktemp -d)" || exit 1
 export SCRIPT_DIR="$TEST_DIR"
-export USB_MOUNT="$TEST_DIR/usb"
+# El nombre con espacio cubre el caso de una USB cuya etiqueta tiene espacios.
+export USB_MOUNT="$TEST_DIR/mi usb"
 mkdir -p "$TEST_DIR/bin" "$TEST_DIR/source/sub dir" "$USB_MOUNT"
 trap 'rm -rf "$TEST_DIR"' EXIT
 
@@ -22,6 +24,7 @@ fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 
 # Archivos con nombres que suelen romper procesamiento por espacios o separadores.
 printf '1' > "$TEST_DIR/source/a space.txt"
+touch -d '2025-01-15 10:30:00' "$TEST_DIR/source/a space.txt"
 printf '12345678901234567890' > "$TEST_DIR/source/sub dir/large;semi.txt"
 printf '12345' > "$TEST_DIR/source/quote\"name.txt"
 printf '1234567' > "$TEST_DIR/source/line\nname.txt"
@@ -35,18 +38,20 @@ if get_largest_files "$TEST_DIR/missing" >/dev/null 2>&1; then
 fi
 pass 'rechazo de ruta inexistente'
 
-# Simula un fallo de find para asegurar que no se confunda con una busqueda vacia.
+# Carpetas sin permiso: find informa errores pero los archivos accesibles se muestran igual.
 cat > "$TEST_DIR/bin/find" <<'MOCK'
 #!/usr/bin/env bash
+printf '42\t/datos/accesible.bin\0'
+echo "find: '/datos/privado': Permission denied" >&2
 exit 1
 MOCK
 chmod +x "$TEST_DIR/bin/find"
 PATH="$TEST_DIR/bin:$PATH"
-if get_largest_files "$TEST_DIR/source" >/dev/null 2>&1; then
-    fail 'oculto un error de find'
-fi
+get_largest_files "$TEST_DIR/source" > "$TEST_DIR/partial.out" 2>&1 || fail 'busqueda con carpetas sin permiso'
+grep -q '/datos/accesible.bin' "$TEST_DIR/partial.out" || fail 'no mostro los archivos accesibles'
+grep -q 'Se omitieron 1 rutas' "$TEST_DIR/partial.out" || fail 'no aviso las rutas omitidas'
 rm -f "$TEST_DIR/bin/find"
-pass 'deteccion de errores en find'
+pass 'resultados parciales con aviso de carpetas sin permiso'
 
 # Simula una maquina sin SWAP.
 cat > "$TEST_DIR/bin/free" <<'MOCK'
@@ -85,7 +90,13 @@ CATALOG="$(find "$USB_MOUNT" -name catalogo.csv -print -quit)"
 [[ -s "$CATALOG" ]] || fail 'catalogo CSV no creado'
 grep -q 'large;semi.txt' "$CATALOG" || fail 'catalogo no contiene nombre con separador'
 grep -q 'quote""name.txt' "$CATALOG" || fail 'catalogo no escapa comillas'
-pass 'backup y catalogo CSV'
+pass 'backup y catalogo CSV en USB con espacio en el nombre'
+
+# La copia debe conservar la fecha de ultima modificacion del original.
+COPIED="$(dirname "$CATALOG")/archivos/a space.txt"
+[[ "$(stat -c %Y "$COPIED")" == "$(stat -c %Y "$TEST_DIR/source/a space.txt")" ]] ||
+    fail 'la copia no conserva la fecha de modificacion'
+pass 'fecha de modificacion conservada en la copia'
 
 # Un origen que sea un enlace simbolico a un directorio debe catalogarse igual.
 ln -s "$TEST_DIR/source" "$TEST_DIR/source-link"
@@ -118,7 +129,7 @@ fi
 pass 'rechazo de origen y destino solapados'
 
 # Espacio insuficiente simulado.
-export USB_MOUNT="$TEST_DIR/usb"
+export USB_MOUNT="$TEST_DIR/mi usb"
 cat > "$TEST_DIR/bin/df" <<'MOCK'
 #!/usr/bin/env bash
 printf 'Avail\n1\n'

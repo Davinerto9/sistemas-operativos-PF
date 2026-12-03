@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Muestra filesystems reportados por df con tipo, tamano, espacio libre y punto de montaje.
-# main.sh llama get_system_disks. No recibe parametros ni modifica archivos; genera tabla en consola.
-# df entrega cantidades en bytes; awk separa registros/campos y reconstruye el campo de montaje.
-# Se excluyen tmpfs, devtmpfs, squashfs y efivarfs; la exclusion es una decision actual del modulo.
+# Opcion 2: muestra los filesystems montados con su tamano y espacio libre en bytes.
+# Se omiten los filesystems virtuales en memoria (tmpfs, devtmpfs, squashfs, efivarfs).
 
 get_system_disks() {
 
@@ -16,8 +14,10 @@ get_system_disks() {
         return 1
     fi
 
-    if [[ -z "$output" ]]; then
+    local total=$(( $(wc -l <<< "$output") - 1 ))
+    if (( total <= 0 )); then
         print_warning "No se encontraron discos o filesystems."
+        log_msg WARN "Consulta de discos: no se encontraron filesystems"
         return
     fi
 
@@ -36,9 +36,8 @@ get_system_disks() {
             for (i = 6; i <= NF; i++) target = target " " $i
 
             printf "%-25s %-10s %20s %22s  %s\n", $1, $2, $3, $4, target
-            total++
-        }
-        END {
-            printf "\nTotal de filesystems encontrados: %d\n", total
         }'
+
+    echo -e "\n${GREEN}Total de filesystems: $total${RESET}"
+    log_msg INFO "Consulta de discos completada: $total filesystems"
 }

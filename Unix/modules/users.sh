@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Muestra usuarios seleccionados por UID, su ultimo login disponible y su shell.
-# main.sh llama get_system_users. No recibe parametros ni modifica archivos; imprime una tabla.
-# UID_MIN y la exclusion de nobody definen que cuentas se presentan como usuarios ordinarios.
+# Opcion 1: muestra los usuarios creados en el sistema y la fecha y hora de su ultimo login.
+# Se listan root y las cuentas con UID >= UID_MIN (excepto nobody); las demas son cuentas de servicio.
 
 # UID a partir del cual el sistema crea usuarios normales (normalmente 1000)
 get_uid_min() {
@@ -74,4 +73,5 @@ get_system_users() {
     done < <(getent passwd 2>/dev/null || cat /etc/passwd)
 
     echo -e "\n${GREEN}Total de usuarios: $count${RESET}"
+    log_msg INFO "Consulta de usuarios completada: $count usuarios"
 }

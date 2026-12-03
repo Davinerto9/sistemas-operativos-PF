@@ -1,7 +1,4 @@
-# Gestiona la interacción con el usuario y la navegación del menú.
-
-# Show-MainMenu imprime las opciones que main.ps1 presenta en cada vuelta del ciclo.
-# No recibe parametros ni modifica archivos; la lectura y seleccion ocurren en main.ps1.
+# Show-MainMenu: imprime las opciones del menu principal (la lectura ocurre en main.ps1).
 function Show-MainMenu {
 
     Clear-Host

@@ -1,8 +1,7 @@
-# Copia un directorio a una unidad USB elegida y genera un catalogo CSV.
+# Opcion 5: copia un directorio a una memoria USB y genera catalogo.csv con el nombre,
+# la fecha de ultima modificacion, el tamano y la ruta de cada archivo respaldado.
+# Estructura en la USB: Backups\<directorio>_<aaaammdd_hhmmss>\{archivos\, catalogo.csv}
 
-# main.ps1 llama Invoke-Backup. Lee unidades y rutas; crea carpetas, copias y catalogo.csv en la USB,
-# e informa en consola y log.
-# los cmdlets concretos de almacenamiento de Windows no aparecen en los materiales revisados.
 function Get-UsbDrives {
     # Combina discos con bus USB, volumenes extraibles y una consulta CIM alternativa; devuelve letras ordenadas.
     $drivesByLetter = @{}
@@ -48,10 +47,25 @@ function Get-UsbDrives {
 
 function Invoke-Backup {
     try {
-        # Detecta y muestra destinos; sin USB montada se registra el motivo y termina.
+        # Primero se valida el origen, igual que en la version Bash.
+        Write-Host "`n========== COPIA DE SEGURIDAD A USB ==========" -ForegroundColor Cyan
+        $sourceInput = (Read-Host "Directorio que desea respaldar").Trim().Trim('"')
+        if ([string]::IsNullOrWhiteSpace($sourceInput)) {
+            Write-Host "`nDebe especificar un directorio origen." -ForegroundColor Red
+            Write-Log -Level "WARN" -Message "Backup cancelado: directorio origen vacio."
+            return
+        }
+        if (-not (Test-Path -LiteralPath $sourceInput -PathType Container)) {
+            Write-Host "`nEl directorio no existe o no tiene permisos de lectura: $sourceInput" -ForegroundColor Red
+            Write-Log -Level "WARN" -Message "Backup cancelado: directorio origen invalido '$sourceInput'."
+            return
+        }
+        $source = (Get-Item -LiteralPath $sourceInput -Force -ErrorAction Stop).FullName
+
+        # Luego se detectan y muestran las unidades USB disponibles.
         $usbDrives = @(Get-UsbDrives)
         if ($usbDrives.Count -eq 0) {
-            Write-Host "`nNo se detecto ninguna memoria USB o disco externo conectado." -ForegroundColor Yellow
+            Write-Host "`nNo se encontraron unidades USB. Conecte una memoria USB e intente nuevamente." -ForegroundColor Yellow
             Write-Log -Level "WARN" -Message "Backup cancelado: no se detectaron unidades USB."
             return
         }
@@ -65,7 +79,7 @@ function Invoke-Backup {
 
         $choice = Read-MenuOption -Prompt "`nSeleccione la unidad USB de destino (0 para cancelar)" -Max $usbDrives.Count
         if ($choice -eq 0) {
-            Write-Host "`nBackup cancelado." -ForegroundColor Yellow
+            Write-Host "`nBackup cancelado por el usuario." -ForegroundColor Yellow
             Write-Log -Message "Backup cancelado por el usuario."
             return
         }
@@ -76,16 +90,7 @@ function Invoke-Backup {
             throw "La unidad USB seleccionada dejo de estar disponible."
         }
 
-        # Se valida la carpeta y luego se normalizan origen y destino para compararlos.
-        $sourceInput = (Read-Host "`nIngrese la ruta del directorio a respaldar").Trim().Trim('"')
-        if ([string]::IsNullOrWhiteSpace($sourceInput) -or
-            -not (Test-Path -LiteralPath $sourceInput -PathType Container)) {
-            Write-Host "`nLa ruta especificada no existe o no es un directorio." -ForegroundColor Red
-            Write-Log -Level "WARN" -Message "Backup cancelado: origen invalido '$sourceInput'."
-            return
-        }
-
-        $source = (Get-Item -LiteralPath $sourceInput -Force -ErrorAction Stop).FullName
+        # Se normalizan origen y destino para compararlos.
         $usbRootFull = [System.IO.Path]::GetFullPath($usbRoot)
         $sourceFull = [System.IO.Path]::GetFullPath($source)
         $sourcePrefix = $sourceFull.TrimEnd('\') + '\'
@@ -137,7 +142,7 @@ function Invoke-Backup {
         # Cada ejecucion crea una carpeta fechada con archivos/ y catalogo.csv. Si ya existe el nombre
         # de ese segundo, se incrementa el sufijo y se reserva la nueva carpeta sin -Force.
         $folderName = Split-Path $sourceFull -Leaf
-        if (-not $folderName) { $folderName = "Directorio_raiz" }
+        if (-not $folderName -or $folderName -match '[:\\]') { $folderName = "raiz" }
         $timestamp = Get-Date -Format "yyyyMMdd_HHmmss"
         $backupsRoot = Join-Path $usbRootFull "Backups"
         $backupBaseName = "{0}_{1}" -f $folderName, $timestamp
@@ -195,7 +200,7 @@ function Invoke-Backup {
         $catalogPath = Join-Path $backupDir "catalogo.csv"
         $catalogRows = @($copiedFiles | Sort-Object -Property FullName | Select-Object `
             @{Name = "Nombre"; Expression = { $_.Name }},
-            @{Name = "Ultima modificacion"; Expression = { $_.LastWriteTime.ToString("dd/MM/yyyy HH:mm:ss") }},
+            @{Name = "Ultima modificacion"; Expression = { $_.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss") }},
             @{Name = "Tamano (bytes)"; Expression = { $_.Length }},
             @{Name = "Ruta en el backup"; Expression = { $_.FullName.Substring($sourcePrefix.Length) }})
 

@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Punto de entrada interactivo de Data Center Manager; ejecutar con ./main.sh desde cualquier carpeta.
-# No recibe argumentos. Carga helpers/logger/menu y los cinco modulos, luego ofrece el menu hasta salir.
-# Lee opciones y, para la opcion 3, una ruta; las funciones imprimen resultados y algunos modulos escriben
-# archivos de log, temporales o el backup en una USB. Funciones, case, ciclos y entrada Bash se cubren en clase.
+# Data Center Manager (Bash). Punto de entrada: carga utilidades y modulos y muestra el menu
+# principal hasta que el usuario elige 0. Se puede ejecutar desde cualquier carpeta.
 
 # SCRIPT_DIR ancla las rutas de carga al script, no al directorio actual de la terminal.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

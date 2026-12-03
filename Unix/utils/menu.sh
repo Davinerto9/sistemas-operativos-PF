@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Define show_main_menu, que main.sh llama al inicio de cada iteracion.
-# No recibe parametros ni escribe archivos; imprime opciones que corresponden al case de main.sh.
+# show_main_menu: imprime las opciones del menu principal (la lectura ocurre en main.sh).
 
 show_main_menu() {
 

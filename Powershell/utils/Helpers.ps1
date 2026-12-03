@@ -1,8 +1,6 @@
-# Funciones auxiliares que main.ps1 carga antes del menu; no modifican archivos.
+# Funciones auxiliares de consola.
 
-# Format-Bytes recibe bytes y devuelve texto con unidades de 1024; Read-MenuOption recibe Prompt y Max,
-# lee un entero entre 0 y Max y lo devuelve.
-# [int]::TryParse valida texto numerico y no se localizo en los materiales entregados.
+# Convierte bytes a texto legible (KB, MB, GB...) para mostrar junto al valor en bytes.
 function Format-Bytes {
 
     param(

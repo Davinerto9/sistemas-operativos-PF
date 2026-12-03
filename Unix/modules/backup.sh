@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
-# Copia un directorio a una USB montada y genera catalogo CSV con nombre y ultima modificacion.
-# main.sh llama run_backup. Lee el origen y la seleccion del usuario; crea archivos en Backups/ de la USB,
-# imprime el resultado y registra eventos. Usa funciones, variables, arreglos, ciclos y condiciones Bash,
-# y awk para procesar salida/datos.
-# Verifica algunas dependencias antes de empezar; tambien requiere las herramientas GNU del sistema y USB montada.
+# Opcion 5: copia un directorio a una memoria USB montada y genera catalogo.csv con el nombre,
+# la fecha de ultima modificacion, el tamano y la ruta de cada archivo respaldado.
+# Estructura en la USB: Backups/<directorio>_<aaaammdd_hhmmss>/{archivos/, catalogo.csv}
 
 # Escapa un campo para CSV delimitado por punto y coma.
 csv_escape() {
@@ -17,10 +15,11 @@ csv_escape() {
 get_mounted_usb_devices() {
     local device removable type mountpoint parent_tran device_list line
 
-    # Captura el estado de lsblk para distinguir una consulta fallida de una lista vacia.
-    device_list=$(lsblk -nrpo NAME,RM,TYPE,MOUNTPOINT 2>/dev/null) || return 1
+    # Modo lista (-l) y no raw (-r): en raw lsblk escapa los espacios como \x20 y el
+    # punto de montaje dejaria de coincidir con la ruta real.
+    device_list=$(lsblk -nlpo NAME,RM,TYPE,MOUNTPOINT 2>/dev/null) || return 1
     while IFS= read -r line; do
-        # MOUNTPOINT se captura como el resto de la linea para soportar espacios.
+        # MOUNTPOINT es la ultima columna: read la recibe completa, con sus espacios.
         read -r device removable type mountpoint <<< "$line"
         [[ -z "$device" || -z "$mountpoint" ]] && continue
         [[ "$type" != "part" && "$type" != "disk" ]] && continue
@@ -51,7 +50,7 @@ run_backup() {
     print_title "COPIA DE SEGURIDAD A USB"
     read -r -p "Directorio que desea respaldar: " source_dir
     if [[ -z "$source_dir" ]]; then
-        print_error "Debe especificar un directorio origen; no se respaldara automaticamente la raiz."
+        print_error "Debe especificar un directorio origen."
         log_msg WARN "Backup cancelado: directorio origen vacio"
         return 1
     fi
@@ -72,26 +71,27 @@ run_backup() {
     }
 
     if [[ -z "$usb_list" ]]; then
-        print_warning "No se encontraron unidades USB montadas. Conecte y monte una memoria USB e intente nuevamente."
+        print_warning "No se encontraron unidades USB. Conecte y monte una memoria USB e intente nuevamente."
         log_msg WARN "Backup cancelado: no hay unidades USB montadas"
         return 1
     fi
 
-    print_title "UNIDADES USB DISPONIBLES"
+    print_title "UNIDADES USB DETECTADAS"
     local -a usb_devices=() usb_mounts=()
-    local index=0
+    local index=0 usb_free
     while IFS=$'\t' read -r usb_device usb_mount; do
         [[ -z "$usb_device" || -z "$usb_mount" ]] && continue
         index=$((index + 1))
         usb_devices+=("$usb_device")
         usb_mounts+=("$usb_mount")
-        printf "%d. %s (%s)\n" "$index" "$usb_mount" "$usb_device"
+        usb_free=$(df -B1 --output=avail -- "$usb_mount" 2>/dev/null | tail -n 1 | tr -d ' ')
+        printf "%d. %s (%s)  Libre: %s bytes\n" "$index" "$usb_mount" "$usb_device" "${usb_free:-?}"
     done <<< "$usb_list"
 
     # El numero elegido indexa en paralelo las listas de dispositivos y puntos de montaje.
-    read -r -p "Seleccione la USB de destino (0 para cancelar): " selection
+    read -r -p $'\nSeleccione la unidad USB de destino (0 para cancelar): ' selection
     if [[ "$selection" == "0" ]]; then
-        print_warning "Operacion cancelada por el usuario."
+        print_warning "Backup cancelado por el usuario."
         log_msg INFO "Backup cancelado por el usuario"
         return 0
     fi
@@ -161,7 +161,7 @@ run_backup() {
     fi
 
     source_name=$(basename "$source_dir")
-    [[ -z "$source_name" || "$source_name" == "/" ]] && source_name="root"
+    [[ -z "$source_name" || "$source_name" == "/" ]] && source_name="raiz"
     timestamp=$(date '+%Y%m%d_%H%M%S')
     backup_base="$usb_mount/Backups/${source_name}_${timestamp}"
     backup_root="$backup_base"
@@ -173,7 +173,7 @@ run_backup() {
         log_msg ERROR "No se pudo crear '$usb_mount/Backups'"
         return 1
     fi
-    while ! mkdir -- "$backup_root"; do
+    while ! mkdir -- "$backup_root" 2>/dev/null; do
         if [[ ! -e "$backup_root" ]]; then
             print_error "No fue posible crear un directorio de destino en la USB."
             log_msg ERROR "No se pudo reservar destino de backup '$backup_root'"
@@ -192,8 +192,10 @@ run_backup() {
         return 1
     fi
 
-    # Copia el contenido, incluidos archivos ocultos, preservando atributos.
-    if ! cp -a -- "$source_dir"/. "$files_dir"/; then
+    # Copia el contenido, incluidos archivos ocultos, conservando la fecha de modificacion.
+    # No se usa cp -a: intenta preservar dueno y permisos, que FAT32/exFAT (formato habitual
+    # de las memorias USB) no soportan, y cp terminaria con error aunque los datos se copien.
+    if ! cp -r --preserve=timestamps -- "$source_dir"/. "$files_dir"/; then
         print_error "La copia fallo o quedo incompleta. Se conserva el directorio para diagnostico: $backup_root"
         log_msg ERROR "Copia incompleta desde '$source_dir' hacia '$files_dir'"
         return 1
@@ -273,12 +275,12 @@ run_backup() {
         return 1
     fi
 
-    print_success "Backup completado y validado."
-    printf "Dispositivo: %s\n" "$usb_device"
-    printf "Destino: %s\n" "$backup_root"
-    printf "Archivos copiados: %s\n" "$copied_count"
-    printf "Registros en catalogo: %s\n" "$catalog_count"
-    printf "Catalogo: %s\n" "$catalog"
+    print_title "RESULTADO DEL BACKUP"
+    printf "Origen:            %s\n" "$source_dir"
+    printf "Destino:           %s (%s)\n" "$backup_root" "$usb_device"
+    printf "Archivos copiados: %s de %s\n" "$copied_count" "$catalog_count"
+    printf "Catalogo:          %s\n" "$catalog"
+    print_success "Backup realizado correctamente."
 
     log_msg INFO "Backup completado y validado desde '$source_dir' hacia '$backup_root'; archivos=$copied_count"
 }

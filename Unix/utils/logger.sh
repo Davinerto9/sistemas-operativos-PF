@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# Define log_msg, usada por main y los modulos para agregar eventos al archivo de registro.
-# Crea Unix/logs/datacenter.log (o SCRIPT_DIR/logs/datacenter.log en pruebas); no muestra el contenido.
-# mkdir, printf, date y redirecciones se usan para crear la carpeta y anexar una linea por evento.
-
-# Archivo de log: Unix/logs/datacenter.log
+# log_msg: agrega una linea "fecha [NIVEL] mensaje" a Unix/logs/datacenter.log.
+# Si el log no se puede escribir, el programa continua sin interrumpirse.
 LOG_DIR="${SCRIPT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}/logs"
 LOG_FILE="$LOG_DIR/datacenter.log"
 

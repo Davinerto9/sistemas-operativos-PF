@@ -1,7 +1,5 @@
-# Write-Log agrega eventos de las funciones llamadoras a Powershell/logs/datacenter.log.
-# Recibe mensaje y nivel; crea la carpeta si falta y agrega fecha/hora, nivel y texto.
-# Si el registro mismo falla, el catch evita interrumpir la operacion principal.
-# Add-Content, New-Item y Get-Date no se localizaron explicitamente en las clases entregadas.
+# Write-Log: agrega una linea "fecha [NIVEL] mensaje" a Powershell/logs/datacenter.log.
+# Si el log no se puede escribir, el programa continua sin interrumpirse.
 $script:LogFile = Join-Path (Split-Path $PSScriptRoot -Parent) "logs\datacenter.log"
 
 function Write-Log {

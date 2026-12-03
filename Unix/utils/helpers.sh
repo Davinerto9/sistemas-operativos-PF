@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Define colores, mensajes, pausa, limpieza de pantalla y deteccion de comandos.
-# main.sh carga este archivo antes del menu y los modulos; sus funciones escriben solo en consola.
-# Variables, funciones, condiciones y comandos externos aparecen en los materiales BASH.
+# Funciones auxiliares de consola: colores, titulos, mensajes, pausa y deteccion de comandos.
 
 # Colores para la terminal
 RED='\033[0;31m'

@@ -1,73 +1,34 @@
-# Consulta RAM libre y pagefile utilizado y muestra bytes y porcentajes.
-
-# main.ps1 llama Get-SystemMemory. No recibe parametros ni modifica archivos; consulta CIM y escribe
-# en consola.
+# Opcion 4: muestra la memoria RAM libre y el espacio de swap en uso, en bytes y porcentaje.
+# En Windows el swap corresponde al archivo de paginacion (pagefile).
 function Get-SystemMemory {
 
     try {
-        # Los contadores de memoria fisica vienen en KB y se convierten a bytes.
+        # Win32_OperatingSystem informa la memoria fisica en KB.
         $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+        $totalMemory = [uint64]$os.TotalVisibleMemorySize * 1KB
+        $freeMemory = [uint64]$os.FreePhysicalMemory * 1KB
+        $freePercent = if ($totalMemory -gt 0) { [math]::Round($freeMemory * 100 / $totalMemory, 2) } else { 0 }
 
-        # Los valores de Win32_OperatingSystem estan en KB
-        $totalMemory = [double]$os.TotalVisibleMemorySize * 1KB
-        $freeMemory = [double]$os.FreePhysicalMemory * 1KB
-
-        # Calcula la fraccion de memoria libre sobre la memoria visible total.
-        $freeMemoryPercentage = if ($totalMemory -gt 0) {
-            ($freeMemory / $totalMemory) * 100
-        }
-        else {
-            0
-        }
-
-        # En Windows, este modulo usa el pagefile como representacion del espacio swap.
+        # Win32_PageFileUsage informa el pagefile en MB; sin pagefile las sumas son nulas (cero).
         $pageFiles = @(Get-CimInstance Win32_PageFileUsage -ErrorAction Stop)
+        $totalSwap = [uint64](($pageFiles | Measure-Object -Property AllocatedBaseSize -Sum).Sum) * 1MB
+        $usedSwap = [uint64](($pageFiles | Measure-Object -Property CurrentUsage -Sum).Sum) * 1MB
+        $usedPercent = if ($totalSwap -gt 0) { [math]::Round($usedSwap * 100 / $totalSwap, 2) } else { 0 }
 
-        # Los valores de Win32_PageFileUsage estan en MB
-        $totalSwap = ($pageFiles | Measure-Object -Property AllocatedBaseSize -Sum).Sum
-        $usedSwap = ($pageFiles | Measure-Object -Property CurrentUsage -Sum).Sum
+        Write-Host "`n========== MEMORIA RAM Y SWAP ==========" -ForegroundColor Cyan
+        Write-Host ("{0,-28} {1,20} {2,14}" -f "Recurso", "Cantidad (bytes)", "Porcentaje")
+        Write-Host ("{0,-28} {1,20} {2,14}" -f "--------", "----------------", "----------")
+        Write-Host ("{0,-28} {1,20} {2,13}%" -f "Memoria RAM libre", $freeMemory, $freePercent)
+        Write-Host ("{0,-28} {1,20} {2,13}%" -f "SWAP utilizada (pagefile)", $usedSwap, $usedPercent)
 
-        # Si no hay pagefile, las sumas nulas se interpretan como cero asignado y usado.
-        if ($null -eq $totalSwap) {
-            $totalSwap = 0
+        if ($totalSwap -eq 0) {
+            Write-Host "`nEl sistema no tiene espacio SWAP (pagefile) configurado." -ForegroundColor Yellow
         }
 
-        if ($null -eq $usedSwap) {
-            $usedSwap = 0
-        }
-
-        # Los contadores del pagefile vienen en MB y se convierten a bytes.
-        $totalSwapBytes = [double]$totalSwap * 1MB
-        $usedSwapBytes = [double]$usedSwap * 1MB
-
-        # Calcula uso del pagefile como porcentaje del espacio asignado.
-        $usedSwapPercentage = if ($totalSwapBytes -gt 0) {
-            ($usedSwapBytes / $totalSwapBytes) * 100
-        }
-        else {
-            0
-        }
-
-        # Presenta cantidades y porcentajes calculados.
-
-        Write-Host "`n========== MEMORY INFORMATION ==========" -ForegroundColor Cyan
-
-        Write-Host "`nRAM" -ForegroundColor Yellow
-
-        Write-Host "Memoria total:       $([math]::Round($totalMemory, 2)) bytes"
-        Write-Host "Memoria libre:       $([math]::Round($freeMemory, 2)) bytes"
-        Write-Host "Porcentaje libre:    $([math]::Round($freeMemoryPercentage, 2)) %"
-
-        Write-Host "`nSWAP (PAGEFILE)" -ForegroundColor Yellow
-
-        Write-Host "Espacio asignado:    $([math]::Round($totalSwapBytes, 2)) bytes"
-        Write-Host "Espacio utilizado:   $([math]::Round($usedSwapBytes, 2)) bytes"
-        Write-Host "Porcentaje utilizado: $([math]::Round($usedSwapPercentage, 2)) %"
-
-        Write-Host "`n========================================" -ForegroundColor Cyan
-
+        Write-Log -Message "Consulta de memoria: RAM libre=${freeMemory}B ($freePercent%), SWAP usada=${usedSwap}B ($usedPercent%)."
     }
     catch {
         Write-Host "`nError al consultar la memoria: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Log -Level "ERROR" -Message "Error al consultar memoria: $($_.Exception.Message)"
     }
 }
