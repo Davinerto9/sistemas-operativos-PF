@@ -37,7 +37,10 @@ get_largest_files() {
 
     # -xdev: no sale del filesystem indicado. Registros separados por NUL para
     # soportar nombres con espacios o saltos de linea. Los errores van a err_file.
-    mapfile -d '' -t records < <(
+    # Se lee con while/read en lugar de "mapfile -d", que solo existe desde Bash 4.4.
+    while IFS= read -r -d '' record; do
+        records+=("$record")
+    done < <(
         find "$path" -xdev -type f -printf '%s\t%p\0' 2>"$err_file" |
             sort -z -t $'\t' -k1,1nr |
             head -z -n 10
