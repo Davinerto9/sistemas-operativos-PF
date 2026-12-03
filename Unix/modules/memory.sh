@@ -2,52 +2,29 @@
 # Opcion 4: muestra la memoria RAM libre y el espacio de swap en uso, en bytes y porcentaje.
 
 get_system_memory() {
-    local memory_data mem_total mem_free swap_total swap_used
-    local mem_percent swap_percent
+    local memory_data mem_free mem_percent swap_used swap_percent swap_total
 
-    if ! command_exists free; then
-        print_error "No se encontro el comando 'free'. Instale el paquete procps/procps-ng."
-        log_msg ERROR "No se puede consultar memoria: comando free ausente"
+    # free -b entrega las cantidades en bytes (paquete procps/procps-ng).
+    if ! memory_data=$(free -b 2>/dev/null); then
+        print_error "No fue posible ejecutar 'free'. Verifique que el paquete procps este instalado."
+        log_msg ERROR "Fallo la ejecucion de free -b"
         return 1
     fi
 
-    # free -b entrega cantidades en bytes; un fallo del comando detiene el calculo.
-    memory_data=$(free -b 2>/dev/null) || {
-        print_error "No fue posible obtener la informacion de memoria."
-        log_msg ERROR "Fallo la ejecucion de free -b"
-        return 1
-    }
-
-    # free -b: Mem total=$2, free=$4; Swap total=$2, used=$3.
-    # AWK lee las lineas Mem y Swap y devuelve cuatro valores en un orden conocido para read.
-    read -r mem_total mem_free swap_total swap_used < <(
+    # Linea Mem: $2=total, $4=libre. Linea Swap: $2=total, $3=usada. Sin swap, todo es cero.
+    read -r mem_free mem_percent swap_used swap_percent swap_total < <(
         awk '
-            /^Mem:/  { mem_total=$2; mem_free=$4 }
-            /^Swap:/ { swap_total=$2; swap_used=$3 }
+            /^Mem:/  { mt = $2; mf = $4 }
+            /^Swap:/ { st = $2; su = $3 }
             END {
-                if (mem_total == "") exit 1
-                if (swap_total == "") { swap_total=0; swap_used=0 }
-                printf "%.0f %.0f %.0f %.0f\n", mem_total, mem_free, swap_total, swap_used
-            }
-        ' <<< "$memory_data"
+                if (mt == "") exit 1
+                printf "%.0f %.2f %.0f %.2f %.0f\n", mf, (mt > 0 ? mf * 100 / mt : 0), su, (st > 0 ? su * 100 / st : 0), st
+            }' <<< "$memory_data"
     ) || {
         print_error "No fue posible interpretar la salida del comando free."
         log_msg ERROR "Formato inesperado en salida de free -b"
         return 1
     }
-
-    # Un total cero evita division por cero; en ese caso el porcentaje mostrado es cero.
-    if (( mem_total > 0 )); then
-        mem_percent=$(awk -v free="$mem_free" -v total="$mem_total" 'BEGIN { printf "%.2f", free * 100 / total }')
-    else
-        mem_percent="0.00"
-    fi
-
-    if (( swap_total > 0 )); then
-        swap_percent=$(awk -v used="$swap_used" -v total="$swap_total" 'BEGIN { printf "%.2f", used * 100 / total }')
-    else
-        swap_percent="0.00"
-    fi
 
     print_title "MEMORIA RAM Y SWAP"
     printf "%-28s %20s %14s\n" "Recurso" "Cantidad (bytes)" "Porcentaje"

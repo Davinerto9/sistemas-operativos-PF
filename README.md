@@ -104,7 +104,7 @@ Powershell/
 | `Backup.ps1`     | Opción 5: copia de seguridad a USB y generación del catálogo.                       |
 | `Menu.ps1`       | Muestra el menú principal.                                                          |
 | `Logger.ps1`     | Registra operaciones y errores en `Powershell/logs/datacenter.log`.                 |
-| `Helpers.ps1`    | Funciones auxiliares (formato de bytes y lectura de opciones numéricas).            |
+| `Helpers.ps1`    | Funciones auxiliares (lectura de opciones numéricas validadas).                     |
 
 ### Bash
 

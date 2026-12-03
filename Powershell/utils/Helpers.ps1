@@ -1,24 +1,6 @@
 # Funciones auxiliares de consola.
 
-# Convierte bytes a texto legible (KB, MB, GB...) para mostrar junto al valor en bytes.
-function Format-Bytes {
-
-    param(
-        [double]$Bytes
-    )
-
-    $units = @("bytes", "KB", "MB", "GB", "TB")
-    $index = 0
-
-    while ($Bytes -ge 1024 -and $index -lt ($units.Count - 1)) {
-        $Bytes = $Bytes / 1024
-        $index++
-    }
-
-    return "{0:N2} {1}" -f $Bytes, $units[$index]
-}
-
-# Repite la lectura hasta recibir un entero dentro del intervalo inclusivo 0..Max.
+# Repite la lectura hasta recibir un entero dentro del intervalo 0..Max.
 function Read-MenuOption {
 
     param(
